@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuhn Poker: a bot that teaches itself to bluff</title>
+<meta name="description" content="Play three-card poker against a bot that learns by self-play with counterfactual regret minimization, and watch it converge to the Nash equilibrium.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f3efe6; --ink: #1b1a17; --faint: #8a8473; --rule: #d6cfbe; --card: #fffdf8;
+    --suit: #d8412f; --equilibrium: #2f6b4f;
+    --serif: "Instrument Serif", Georgia, serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #141311; --ink: #ece6d8; --faint: #8f8878; --rule: #33302a; --card: #1e1c19; --suit: #ff6a4d; --equilibrium: #5fae86; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.55 var(--mono);
+    background-image: radial-gradient(color-mix(in srgb, var(--rule) 55%, transparent) 1px, transparent 1px); background-size: 28px 28px; }
+  main { max-width: 1120px; margin: 0 auto; padding: 56px 24px 80px; }
+  header { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; border-bottom: 2px solid var(--ink); padding-bottom: 20px; }
+  h1 { font: 400 clamp(44px, 8vw, 92px)/0.92 var(--serif); margin: 0; letter-spacing: -0.02em; }
+  h1 em { color: var(--suit); }
+  .kicker, h2, h3, .label { font: 500 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); margin: 0; }
+  header p.kicker { line-height: 1.6; margin-bottom: 14px; max-width: none; }
+  header p { max-width: 34ch; margin: 0; color: var(--faint); }
+  .columns { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; margin-top: 40px; }
+  @media (max-width: 860px) { .columns, header { grid-template-columns: 1fr; } }
+  section > h2 { padding-bottom: 12px; border-bottom: 1px solid var(--rule); margin-bottom: 20px; }
+
+  .felt { display: flex; gap: 20px; justify-content: center; padding: 28px 0 8px; }
+  .seat { text-align: center; }
+  .playing-card { width: 124px; height: 172px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--card);
+    display: grid; place-items: center; font: 400 96px/1 var(--serif); margin-bottom: 10px; box-shadow: 6px 6px 0 var(--rule);
+    animation: deal 0.35s cubic-bezier(.2,.8,.2,1) both; }
+  .seat:first-child .playing-card { transform: rotate(-3deg); color: var(--suit); }
+  .seat:last-child .playing-card { transform: rotate(2deg); }
+  .face-down { background: repeating-linear-gradient(45deg, var(--card) 0 7px, var(--rule) 7px 9px); }
+  @keyframes deal { from { opacity: 0; translate: 0 -18px; } }
+  #seat-note { text-align: center; color: var(--faint); margin: 8px 0 0; }
+  #narration { min-height: 3.2em; margin: 16px 0; font: italic 400 22px/1.3 var(--serif); text-align: center; }
+  .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  button { font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 13px 20px; cursor: pointer;
+    border: 1.5px solid var(--ink); border-radius: 999px; background: transparent; color: var(--ink); transition: background 0.15s, color 0.15s, translate 0.15s; }
+  button:hover:not(:disabled) { background: var(--ink); color: var(--paper); translate: 0 -1px; }
+  button:disabled { opacity: 0.3; cursor: default; }
+  button.primary { background: var(--suit); border-color: var(--suit); color: var(--paper); }
+  button:focus-visible { outline: 2px solid var(--suit); outline-offset: 3px; }
+  #score { text-align: center; margin-top: 22px; color: var(--faint); }
+  .rules { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--faint); }
+
+  .readouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+  .readouts strong { display: block; font: 400 40px/1.1 var(--serif); color: var(--ink); }
+  .readouts small { color: var(--faint); }
+  #convergence-chart { width: 100%; height: auto; border-left: 1px solid var(--ink); border-bottom: 1px solid var(--ink); overflow: visible; }
+  #convergence-chart polyline { fill: none; stroke: var(--suit); stroke-width: 2; stroke-linejoin: round; }
+  #convergence-chart .grid line { stroke: var(--rule); stroke-dasharray: 2 4; }
+  #convergence-chart .grid text { font: 10px var(--mono); fill: var(--faint); }
+  .caption { color: var(--faint); margin: 8px 0 20px; }
+  #strategy-table h3 { margin: 22px 0 10px; }
+  .spot { display: grid; grid-template-columns: 22px 176px 1fr 44px; gap: 12px; align-items: center; padding: 5px 0; }
+  .spot-card { font: 400 22px/1 var(--serif); }
+  .spot-name { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track { position: relative; height: 12px; border: 1px solid var(--rule); border-radius: 2px; }
+  .learned { position: absolute; inset: 2px auto 2px 0; background: var(--ink); transition: width 0.12s linear; min-width: 2px; }
+  .equilibrium { position: absolute; top: -4px; bottom: -4px; min-width: 3px; background: var(--equilibrium); opacity: 0.45; border-radius: 2px; }
+  .spot-value { text-align: right; }
+  .legend i { display: inline-block; width: 18px; height: 8px; vertical-align: middle; margin: 0 6px 0 14px; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--faint); }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="kicker">Game theory lab / counterfactual regret minimization</p>
+      <h1>A bot that teaches itself to <em>bluff</em></h1>
+    </div>
+    <p>Three cards, one bet. The bot starts out playing at random, plays itself, and regrets its way to a strategy nobody can beat.</p>
+  </header>
+
+  <div class="columns">
+    <section aria-labelledby="table-heading">
+      <h2 id="table-heading">The table</h2>
+      <div class="felt">
+        <div class="seat"><div class="playing-card" id="human-card"></div><span class="label">You</span></div>
+        <div class="seat"><div class="playing-card face-down" id="bot-card"></div><span class="label">Bot</span></div>
+      </div>
+      <p id="seat-note"></p>
+      <p id="narration" aria-live="polite"></p>
+      <div class="actions">
+        <button id="action-0"></button>
+        <button id="action-1"></button>
+        <button id="next-hand" class="primary" hidden>Deal next hand</button>
+      </div>
+      <p id="score"></p>
+      <p class="rules">Rules: the deck is J, Q, K. Each player antes 1 chip and gets one card. You may check or bet 1. Facing a bet you call or fold. Highest card wins at showdown. Seats swap every hand.</p>
+    </section>
+
+    <section aria-labelledby="lab-heading">
+      <h2 id="lab-heading">The lab</h2>
+      <div class="readouts">
+        <div><span class="label">Generation</span><strong id="generation"></strong><small>self-play iterations</small></div>
+        <div><span class="label">Exploitability</span><strong id="exploitability"></strong><small>chips a perfect opponent wins per hand</small></div>
+        <div><span class="label">Game value</span><strong id="game-value"></strong><small>equilibrium is <span id="equilibrium-value"></span></small></div>
+      </div>
+      <div class="actions" style="justify-content:flex-start">
+        <button data-train="1">Train 1</button>
+        <button data-train="100">Train 100</button>
+        <button data-train="10000" class="primary">Train 10,000</button>
+        <button id="reset-bot">Reset to generation 0</button>
+        <button id="load-nightly">Load nightly bot</button>
+      </div>
+      <p class="caption" id="lab-note">You are playing whichever bot is in the lab. Reset it, play a few hands against random play, then train it and try again.</p>
+      <svg id="convergence-chart" viewBox="0 0 520 190" role="img" aria-label="Exploitability falling as self-play iterations increase, on log scales"></svg>
+      <p class="caption">Exploitability against iterations, both on log scales. Zero exploitability is a Nash equilibrium.</p>
+      <div id="strategy-table"></div>
+      <p class="caption legend"><i style="background:var(--ink);margin-left:0"></i>what the bot does<i style="background:var(--equilibrium);opacity:.45"></i>what equilibrium play does. The Jack bluffs up to a third of the time, and the King value-bets three times as often as the Jack bluffs.</p>
+    </section>
+  </div>
+
+  <footer>The nightly bot is trained by a scheduled job, 200 iterations a night on purpose: this game is small enough to solve in under a second, so the slow pace is there to leave a curve to watch. The engine, trainer and tests are in the <a href="https://github.com/RamachandraKulkarni/RamachandraKulkarni.github.io/tree/main/kuhn">kuhn folder</a>.</footer>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
